@@ -30,7 +30,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
     {
       id: 'welcome',
       sender: 'system',
-      text: 'Olá! Sou o assistente acadêmico integrado ao Google Gemini via AWS WebSocket. Faça uma pergunta sobre o campus ou estudos!',
+      text: 'Olá! Sou o Agente de IA da UFERSA desenvolvido com Strands Agents (strandsagents.com). Lembro das nossas mensagens anteriores e informo a hora correta atual do Brasil via Relógio NTP.br (relogio.ntp.br/horacerta/glight.php).',
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -83,6 +83,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
         wsRef.current.send(
           JSON.stringify({
             action: '$default',
+            sessionId: currentUser?.email_institucional || currentUser?.id_usuario,
             message: promptGemini,
           })
         );
@@ -228,6 +229,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
 
     const payload = JSON.stringify({
       action: '$default',
+      sessionId: currentUser.email_institucional || currentUser.id_usuario,
       message: trimmed,
     });
 
@@ -270,7 +272,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
               <div className="flex items-center gap-2">
                 <IconSparkles size={15} className="text-[#FAF7F0] shrink-0" />
                 <h3 className="font-display font-bold text-sm tracking-tight truncate">
-                  Assistente Gemini · UFERSA
+                  Agente Strands · UFERSA
                 </h3>
               </div>
               <div className="flex items-center gap-1.5 mt-0.5">
@@ -342,7 +344,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
                 >
                   {msg.sender === 'gemini' && (
                     <div className="text-[10px] font-bold font-mono text-[#1F3B32] mb-0.5">
-                      Google Gemini (via AWS Lambda)
+                      Strands Agents · Memória & NTP.br (AWS Lambda)
                     </div>
                   )}
                   {msg.imageUrl && (
@@ -366,7 +368,7 @@ export const GeminiChatWidget: React.FC<GeminiChatWidgetProps> = ({ currentUser 
               <div className="flex items-start">
                 <div className="bg-white text-[#5A554A] border border-[#22201B]/15 rounded-xl rounded-bl-xs px-3 py-2 text-xs font-mono flex items-center gap-2 shadow-xs">
                   <span className="w-2 h-2 rounded-full bg-[#1F3B32] animate-ping" />
-                  <span>Lambda consultando Google Gemini...</span>
+                  <span>Strands Agent processando...</span>
                 </div>
               </div>
             )}
