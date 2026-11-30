@@ -4,6 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { dbRepository } from './db.mjs';
 import { hashPassword, verifyPassword, generateToken, verifyToken } from './auth.mjs';
 
+// --- CONFIGURAÇÃO COGNITO (AWS) ---
+import { CognitoJwtVerifier } from "aws-jwt-verify";
+
+const verifier = CognitoJwtVerifier.create({
+  userPoolId: process.env.COGNITO_USER_POOL_ID || "us-east-1_xxxxxxxxx", 
+  tokenUse: "id",
+  clientId: process.env.COGNITO_CLIENT_ID || "4a6huno6el4punv9a1ud3plkbu",
+});
+// ----------------------------------
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -53,26 +63,59 @@ function sendJson(res, statusCode, data) {
   res.end(JSON.stringify(data));
 }
 
-// Extrai usuário autenticado do cabeçalho Authorization
-function getAuthenticatedUser(req) {
+// Extrai usuário autenticado do cabeçalho Authorization (AGORA ASSÍNCRONO COM COGNITO)
+async function getAuthenticatedUser(req) {
   const authHeader = req.headers['authorization'] || req.headers['Authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return null;
   }
   const token = authHeader.substring(7).trim();
-  const payload = verifyToken(token);
-  if (!payload || !payload.id_usuario) {
-    return null;
+  
+  try {
+    // 1. Tenta validar o Token JWT via AWS Cognito
+    const payload = await verifier.verify(token);
+    const email = payload.email;
+    
+    // Procura o usuário no SQLite pelo email do Google
+    let user = dbRepository.findUserByEmail(email);
+    
+    if (!user) {
+      // Se for o primeiro login do Google e não estiver no SQLite, cria um perfil temporário em memória
+      user = {
+        id_usuario: payload.sub,
+        nome: payload.name || email.split('@')[0],
+        email_institucional: email,
+        perfil: 'LEITOR', // Contas do Google entram sempre como leitor por padrão
+        cargo: 'Usuário Autenticado via Google SSO',
+        avatar: (payload.name ? payload.name.substring(0, 2) : email.substring(0, 2)).toUpperCase()
+      };
+    } else {
+      // Remove campos sensíveis
+      delete user.senha_hash;
+      delete user.salt;
+    }
+    return user;
+    
+  } catch (err) {
+    // 2. Fallback: Se falhar (não for do Cognito), tenta validar como token local (para o Admin local)
+    try {
+      const payload = verifyToken(token);
+      if (payload && payload.id_usuario) {
+        const user = dbRepository.findUserById(payload.id_usuario);
+        if (user) {
+          const { senha_hash, salt, ...safeUser } = user;
+          return safeUser;
+        }
+      }
+    } catch (localErr) {
+      return null;
+    }
   }
-  const user = dbRepository.findUserById(payload.id_usuario);
-  if (!user) return null;
-
-  const { senha_hash, salt, ...safeUser } = user;
-  return safeUser;
+  return null;
 }
 
 /**
- * Middleware e Roteador Principal da API REST
+- Middleware e Roteador Principal da API REST
  */
 export async function handleApiRequest(req, res) {
   // CORS Preflight
@@ -89,7 +132,6 @@ export async function handleApiRequest(req, res) {
   const pathname = urlObj.pathname;
   const searchParams = urlObj.searchParams;
 
-  // Rota só atua em caminhos que começam com /api
   if (!pathname.startsWith('/api')) {
     return false;
   }
@@ -138,7 +180,6 @@ export async function handleApiRequest(req, res) {
       const cleanName = `${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
       const filePath = path.join(UPLOADS_DIR, cleanName);
 
-      // Remove prefixo data:...;base64, se houver
       const base64Content = base64Data.replace(/^data:([A-Za-z-+\/]+);base64,/, '');
       const fileBuffer = Buffer.from(base64Content, 'base64');
       fs.writeFileSync(filePath, fileBuffer);
@@ -171,7 +212,6 @@ export async function handleApiRequest(req, res) {
 
       const cleanEmail = email_institucional.toLowerCase().trim();
 
-      // Regra do documento: Administradores são cadastrados direto no código!
       if (cleanEmail === 'admin@ufersa.edu.br' || cleanEmail.startsWith('admin.')) {
         sendJson(res, 403, {
           error: 'Contas de administrador são restritas e não podem ser criadas via formulário público.',
@@ -198,7 +238,7 @@ export async function handleApiRequest(req, res) {
         id_usuario,
         nome: nome.trim(),
         email_institucional: cleanEmail,
-        perfil: 'LEITOR', // Regra: Cadastro público sempre gera perfil LEITOR
+        perfil: 'LEITOR',
         cargo: cargo?.trim() || 'Discente · Comunidade Acadêmica',
         avatar,
         senha_hash: hash,
@@ -251,7 +291,7 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname === '/api/auth/me' && req.method === 'GET') {
-      const user = getAuthenticatedUser(req);
+      const user = await getAuthenticatedUser(req);
       if (!user) {
         sendJson(res, 401, { error: 'Não autenticado.' });
         return true;
@@ -289,7 +329,7 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname === '/api/avisos' && req.method === 'POST') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser || authUser.perfil !== 'ADMINISTRADOR') {
         sendJson(res, 403, {
           error: 'Apenas administradores podem publicar comunicados institucionais.',
@@ -325,7 +365,7 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname.startsWith('/api/avisos/') && req.method === 'PUT') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser || authUser.perfil !== 'ADMINISTRADOR') {
         sendJson(res, 403, { error: 'Apenas administradores podem editar comunicados.' });
         return true;
@@ -345,7 +385,7 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname.startsWith('/api/avisos/') && req.method === 'DELETE') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser || authUser.perfil !== 'ADMINISTRADOR') {
         sendJson(res, 403, { error: 'Apenas administradores podem excluir comunicados.' });
         return true;
@@ -358,24 +398,23 @@ export async function handleApiRequest(req, res) {
     }
 
     // -------------------------------------------------------------
-    // ROTAS DE OCORRÊNCIAS (/api/ocorrencias)
+    // ROTAS DE OCORRÊNCIAS (/api/ocorrencias) - COM DYNAMODB (AWAIT)
     // -------------------------------------------------------------
     if (pathname === '/api/ocorrencias' && req.method === 'GET') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       const status = searchParams.get('status');
       const busca = searchParams.get('busca');
 
-      // Se for leitor, lista prioritariamente as ocorrências dele; se for admin, vê todas
       const id_solicitante =
         authUser && authUser.perfil === 'LEITOR' ? authUser.id_usuario : undefined;
 
-      const ocorrencias = dbRepository.listOcorrencias({ id_solicitante, status, busca });
+      const ocorrencias = await dbRepository.listOcorrencias({ id_solicitante, status, busca });
       sendJson(res, 200, ocorrencias);
       return true;
     }
 
     if (pathname === '/api/ocorrencias' && req.method === 'POST') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser) {
         sendJson(res, 401, {
           error: 'É necessário estar autenticado para registrar uma ocorrência.',
@@ -391,7 +430,7 @@ export async function handleApiRequest(req, res) {
         return true;
       }
 
-      const nova = dbRepository.createOcorrencia({
+      const nova = await dbRepository.createOcorrencia({
         id_ocorrencia: `oco-${Date.now()}`,
         titulo: titulo.trim(),
         descricao: descricao.trim(),
@@ -407,7 +446,7 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname.startsWith('/api/ocorrencias/') && (req.method === 'PATCH' || req.method === 'PUT')) {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser || authUser.perfil !== 'ADMINISTRADOR') {
         sendJson(res, 403, {
           error: 'Apenas administradores podem atualizar o status e parecer da ocorrência.',
@@ -419,7 +458,7 @@ export async function handleApiRequest(req, res) {
       const body = await parseBody(req);
       const { status, parecer_atendimento } = body;
 
-      const updated = dbRepository.updateOcorrenciaStatus(id, { status, parecer_atendimento });
+      const updated = await dbRepository.updateOcorrenciaStatus(id, { status, parecer_atendimento });
       if (!updated) {
         sendJson(res, 404, { error: 'Ocorrência não encontrada para atualização.' });
         return true;
@@ -430,19 +469,18 @@ export async function handleApiRequest(req, res) {
     }
 
     if (pathname.startsWith('/api/ocorrencias/') && req.method === 'DELETE') {
-      const authUser = getAuthenticatedUser(req);
+      const authUser = await getAuthenticatedUser(req);
       if (!authUser || authUser.perfil !== 'ADMINISTRADOR') {
         sendJson(res, 403, { error: 'Apenas administradores podem excluir ocorrências.' });
         return true;
       }
 
       const id = pathname.replace('/api/ocorrencias/', '');
-      dbRepository.deleteOcorrencia(id);
+      await dbRepository.deleteOcorrencia(id);
       sendJson(res, 200, { success: true });
       return true;
     }
 
-    // Endpoint não encontrado dentro de /api
     sendJson(res, 404, { error: 'Endpoint da API não encontrado.' });
     return true;
   } catch (err) {
@@ -451,4 +489,3 @@ export async function handleApiRequest(req, res) {
     return true;
   }
 }
-

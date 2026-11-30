@@ -74,7 +74,7 @@ export async function finishLogin(): Promise<string> {
 }
 
 /** Lê os claims do id_token. Não valida a assinatura: o token veio direto
- *  do endpoint do Cognito, por HTTPS, na troca do code com PKCE. */
+-  do endpoint do Cognito, por HTTPS, na troca do code com PKCE. */
 export function decodeJwt(token: string): Record<string, unknown> {
   try {
     const b64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');

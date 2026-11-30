@@ -1,4 +1,5 @@
 import type { Aviso, Ocorrencia, StatusOcorrencia } from '../types';
+import { getCognitoIdToken } from './ssoAuth';
 
 class ApiService {
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -6,6 +7,12 @@ class ApiService {
       'Content-Type': 'application/json',
       ...(options.headers as Record<string, string>),
     };
+
+    const token = getCognitoIdToken();
+
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
 
     const response = await fetch(endpoint, {
       ...options,
@@ -157,4 +164,3 @@ class ApiService {
 }
 
 export const apiService = new ApiService();
-
