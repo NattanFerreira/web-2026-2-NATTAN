@@ -1,5 +1,6 @@
 import type { Aviso, Comentario, Ocorrencia, StatusOcorrencia, Usuario } from '../types';
 import { AVISOS_INICIAIS, OCORRENCIAS_INICIAIS, USUARIOS_INICIAIS } from '../data/initialData';
+import { apiService } from './apiService'; // MUDANÇA: Importação do apiService
 
 /** E-mails (separados por vírgula) que são administradores raiz — definidos em VITE_ADMIN_EMAILS. */
 export const ADMIN_EMAILS: string[] = ((import.meta.env.VITE_ADMIN_EMAILS as string) ?? '')
@@ -298,18 +299,24 @@ export const storageService = {
     safeSetItem(STORAGE_KEYS.OCORRENCIAS, JSON.stringify(ocorrencias));
   },
 
-  addOcorrencia(
+  // 👇 MUDANÇA APLICADA: Transforma em async e redireciona para a API
+  async addOcorrencia(
     ocorrencia: Omit<Ocorrencia, 'id_ocorrencia' | 'data_registro' | 'status'>
-  ): Ocorrencia {
+  ): Promise<Ocorrencia> {
+    // 1. Envia para o DynamoDB via AWS Lambda
+    const novaOcorrencia = await apiService.createOcorrencia({
+      titulo: ocorrencia.titulo,
+      descricao: ocorrencia.descricao,
+      categoria: ocorrencia.categoria,
+      local_bloco: ocorrencia.local_bloco,
+      url_foto: ocorrencia.url_foto
+    });
+
+    // 2. Atualiza o estado local para a interface reagir instantaneamente
     const ocorrencias = this.getOcorrencias();
-    const novaOcorrencia: Ocorrencia = {
-      ...ocorrencia,
-      id_ocorrencia: `oco-${Date.now()}`,
-      data_registro: new Date().toISOString(),
-      status: 'ABERTA',
-    };
     const atualizadas = [novaOcorrencia, ...ocorrencias];
     this.saveOcorrencias(atualizadas);
+    
     return novaOcorrencia;
   },
 
