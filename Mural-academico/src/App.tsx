@@ -220,8 +220,8 @@ export function App() {
     navigate('mural');
   };
 
-  // Handlers de Ocorrências
-  const handleCreateOcorrencia = (data: {
+  // Handlers de Ocorrências (ATUALIZADO com async/await)
+  const handleCreateOcorrencia = async (data: {
     titulo: string;
     descricao: string;
     categoria: Ocorrencia['categoria'];
@@ -230,13 +230,18 @@ export function App() {
     nome_solicitante: string;
     url_foto?: string;
   }) => {
-    const nova = storageService.addOcorrencia(data);
-    setOcorrencias(storageService.getOcorrencias());
-    showToast(`Ocorrência "${nova.titulo}" registrada com sucesso!`);
-    if (currentUser?.perfil === 'LEITOR') {
-      navigate('minhas-ocorrencias');
-    } else {
-      navigate('admin-ocorrencias');
+    try {
+      const nova = await storageService.addOcorrencia(data);
+      setOcorrencias(storageService.getOcorrencias());
+      showToast(`Ocorrência "${nova.titulo}" registrada com sucesso!`);
+      if (currentUser?.perfil === 'LEITOR') {
+        navigate('minhas-ocorrencias');
+      } else {
+        navigate('admin-ocorrencias');
+      }
+    } catch (error) {
+      console.error("Erro ao criar ocorrência:", error);
+      showToast("Erro ao registrar a ocorrência. Tente novamente.");
     }
   };
 
