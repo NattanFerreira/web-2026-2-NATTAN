@@ -14,7 +14,10 @@ class ApiService {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch(endpoint, {
+    // URL base direto do API Gateway para evitar o bug do Amplify com POST/Base64
+    const BASE_URL = 'https://up7r1blab3.execute-api.us-east-1.amazonaws.com/prod';
+
+    const response = await fetch(`${BASE_URL}${endpoint}`, {
       ...options,
       headers,
     });
